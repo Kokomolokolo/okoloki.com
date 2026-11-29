@@ -644,7 +644,7 @@ def predict():
 
         confidences = A2.flatten().tolist()
         return jsonify({
-            "predicted": int(prediction),
+            "predicted": int(np.ravel(prediction)[0]),
             "confidences": confidences
         })    
     except Exception as e:

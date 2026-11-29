@@ -13,7 +13,7 @@ const WIDTH = canvas.width;
 const HEIGHT = canvas.height;
 
 ctx.strokeStyle = "white";
-ctx.lineWidth = 10;
+ctx.lineWidth = 20;
 ctx.lineCap = "round";
 
 
@@ -38,85 +38,82 @@ canvas.addEventListener("mouseup", e => {
     ask_bob()
 })
 
-function get_28x28_array1(){
-    tmpctx.clearRect(0, 0, 28, 28);
-    tmpctx.drawImage(canvas, 0, 0, 28, 28);
-
-    let imgData = tmpctx.getImageData(0, 0, 28, 28); // Pixeldata aus tmpctx
-    
-    let pixels = [];
-    for (let i = 0; i < imgData.data.length; i += 4) {
-        let r = imgData.data[i];
-        let g = imgData.data[i + 1];
-        let b = imgData.data[i + 2];
-        let gray = (0.299 * r + 0.587 * g + 0.114 * b);
-        pixels.push(gray);
+// Verkleinert in mehreren Schritten (je max. Faktor 2), damit die Kanten weich bleiben wie bei MNIST
+function downscale(src, sx, sy, sw, sh, tw, th) {
+    let cur = document.createElement("canvas");
+    cur.width = Math.max(1, Math.round(sw));
+    cur.height = Math.max(1, Math.round(sh));
+    let c = cur.getContext("2d");
+    c.imageSmoothingEnabled = true;
+    c.imageSmoothingQuality = "high";
+    c.drawImage(src, sx, sy, sw, sh, 0, 0, cur.width, cur.height);
+    while (cur.width > tw || cur.height > th) {
+        const next = document.createElement("canvas");
+        next.width = Math.max(tw, Math.ceil(cur.width / 2));
+        next.height = Math.max(th, Math.ceil(cur.height / 2));
+        const nc = next.getContext("2d");
+        nc.imageSmoothingEnabled = true;
+        nc.imageSmoothingQuality = "high";
+        nc.drawImage(cur, 0, 0, next.width, next.height);
+        cur = next;
     }
-    console.log(pixels);
-    
-    return pixels;
+    return cur;
 }
+
 function get_28x28_array() {
-    // Schritt 1: Finde die Bounding Box der Zeichnung auf der Haupt-Leinwand
-    const mainCtx = canvas.getContext('2d');
-    const imgData = mainCtx.getImageData(0, 0, canvas.width, canvas.height);
-    const data = imgData.data;
+    const data = ctx.getImageData(0, 0, WIDTH, HEIGHT).data;
 
-    let minX = canvas.width, minY = canvas.height, maxX = -1, maxY = -1;
-
-    // Gehe durch alle Pixel und finde die äußersten Ränder der Zeichnung
-    // Wir prüfen den Alpha-Kanal (Transparenz), um gezeichnete Pixel zu finden
+    // Bounding Box der Zeichnung (Alpha > 0)
+    let minX = WIDTH, minY = HEIGHT, maxX = -1, maxY = -1;
     for (let i = 0; i < data.length; i += 4) {
-        if (data[i + 3] > 0) { // data[i+3] ist der Alpha-Wert
-            const x = (i / 4) % canvas.width;
-            const y = Math.floor((i / 4) / canvas.width);
-            minX = Math.min(minX, x);
-            minY = Math.min(minY, y);
-            maxX = Math.max(maxX, x);
-            maxY = Math.max(maxY, y);
+        if (data[i + 3] > 0) {
+            const p = i / 4;
+            const x = p % WIDTH;
+            const y = Math.floor(p / WIDTH);
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
         }
     }
+    if (maxX === -1) return new Array(784).fill(0);
 
-    // Falls die Leinwand leer ist, gib ein leeres Array zurück
-    if (maxX === -1) {
-        return new Array(784).fill(0);
+    const boxW = maxX - minX + 1;
+    const boxH = maxY - minY + 1;
+
+    // Seitenverhaeltnis erhalten, laengste Seite = 20px (wie MNIST)
+    const scale = 20 / Math.max(boxW, boxH);
+    const tw = Math.max(1, Math.round(boxW * scale));
+    const th = Math.max(1, Math.round(boxH * scale));
+    const small = downscale(canvas, minX, minY, boxW, boxH, tw, th);
+
+    // Intensitaet = Alpha (Strich weiss auf transparent)
+    const sd = small.getContext("2d").getImageData(0, 0, small.width, small.height).data;
+    const sw = small.width, sh = small.height;
+
+    // Schwerpunkt
+    let mass = 0, cx = 0, cy = 0;
+    for (let y = 0; y < sh; y++) {
+        for (let x = 0; x < sw; x++) {
+            const v = sd[(y * sw + x) * 4 + 3];
+            mass += v; cx += v * x; cy += v * y;
+        }
     }
+    cx /= mass; cy /= mass;
 
-    // Schritt 2: Berechne Dimensionen und Skalierungsfaktor
-    const boxWidth = maxX - minX + 1;
-    const boxHeight = maxY - minY + 1;
-    
-    // Die Zeichnung soll in eine 20x20 Box passen, um den MNIST-Daten zu ähneln
-    const scale = 20 / Math.max(boxWidth, boxHeight);
-    const newWidth = boxWidth * scale;
-    const newHeight = boxHeight * scale;
+    // Schwerpunkt auf (13.5, 13.5) schieben (Mitte des 28x28 Rasters)
+    const offX = Math.round(13.5 - cx);
+    const offY = Math.round(13.5 - cy);
 
-    // Schritt 3: Zentriere die Zeichnung auf der temporären 28x28 Leinwand
-    // Berechne die Ziel-Position (links oben), um das Bild zu zentrieren
-    const destX = (28 - newWidth) / 2;
-    const destY = (28 - newHeight) / 2;
-
-    // Lösche die temporäre Leinwand und zeichne das zugeschnittene, skalierte Bild
-    tmpctx.clearRect(0, 0, 28, 28);
-    tmpctx.drawImage(
-        canvas,      // Quell-Leinwand
-        minX, minY,  // Startpunkt des Zuschneidens (linke obere Ecke der Bounding Box)
-        boxWidth, boxHeight, // Größe des zugeschnittenen Bereichs
-        destX, destY, // Ziel-Position auf der 28x28 Leinwand
-        newWidth, newHeight // Endgültige Größe der Zeichnung
-    );
-    
-    // Schritt 4: Extrahiere die Pixeldaten von der perfekt vorbereiteten 28x28 Leinwand
-    let finalImgData = tmpctx.getImageData(0, 0, 28, 28);
-    let pixels = [];
-    for (let i = 0; i < finalImgData.data.length; i += 4) {
-        // Wir nehmen nur den Rot-Kanal, da wir mit Weiß auf Schwarz zeichnen.
-        // Das ist einfacher als die Graustufen-Formel und funktioniert hier genauso gut.
-        let gray = finalImgData.data[i]; 
-        pixels.push(gray);
+    const pixels = new Array(784).fill(0);
+    for (let y = 0; y < sh; y++) {
+        for (let x = 0; x < sw; x++) {
+            const nx = x + offX, ny = y + offY;
+            if (nx >= 0 && nx < 28 && ny >= 0 && ny < 28) {
+                pixels[ny * 28 + nx] = sd[(y * sw + x) * 4 + 3];
+            }
+        }
     }
-    
-    // Gib das fertige Array zurück, das an den Server gesendet wird
     return pixels;
 }
 function ask_bob() {
