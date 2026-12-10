@@ -231,6 +231,10 @@ def bevcraft():
 def softies():
     return render_with_name('soft_bodies.html')
 
+@app.route('/the_long_flight')
+def flight():
+    return render_with_name('flying_adventure.html')
+
 @app.route('/session_info')
 def session_info():
     session_cookie = request.cookies.get('session')

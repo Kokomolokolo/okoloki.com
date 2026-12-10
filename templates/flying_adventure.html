@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Flying Adventure</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #111;
+        color: #ddd;
+        font-family: monospace;
+      }
+      #game {
+        display: block;
+        outline: none;
+      }
+      #loading {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        pointer-events: none;
+        font-size: 20px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="loading">Flying Adventure wird geladen ...</div>
+    <canvas id="game"></canvas>
+    <script type="module">
+      import init from "../static/flying_adventure/flying_adventure.js";
+      const loading = document.getElementById("loading");
+      try {
+        await init();
+        loading.remove();
+      } catch (error) {
+        // Bevy verlässt `main` im Browser über eine Ausnahme, das ist kein Fehler.
+        if (String(error).includes("Using exceptions for control flow")) {
+          loading.remove();
+        } else {
+          loading.textContent = "Fehler beim Laden: " + error;
+          throw error;
+        }
+      }
+    </script>
+  </body>
+</html>
